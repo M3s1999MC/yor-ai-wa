@@ -2,7 +2,7 @@
 
 # 🌹 Yor Forger AI Bot 🌸✨
 
-*Bot de WhatsApp impulsado exclusivamente por IA con la personalidad de Yor Forger y flujo de vinculación tipo Yuki.*
+*Bot de WhatsApp impulsado exclusivamente por IA con la personalidad de Yor Forger.*
 
 <p align="center">
   <img alt="Yor Forger Banner" src="https://i.pinimg.com/736x/d4/89/68/d489688a49b1dd39419bb514852497ca.jpg" width="280" />
@@ -25,11 +25,10 @@
 
 ### 🌹 Yor Forger • Vinculación Base Yuki
 
-Bot de WhatsApp basado en **IA** que adopta por completo la personalidad de **Yor Forger**, utilizando el sistema de vinculación de sesión de **Yuki** para conectarse al número deseado, aplicar límites firmes ante ciertas situaciones y enviar stickers guardados del propio número.
+Bot de WhatsApp basado en **IA** que adopta por completo la personalidad de **Yor Forger**, aplicar límites firmes ante ciertas situaciones y enviar stickers guardados del propio número.
 
 ### ✨ Características principales
 - **100 % impulsado por IA:** respuestas generadas dinámicamente por inteligencia artificial manteniendo el tono, la cortesía y el carácter de **Yor Forger**.
-- **Vinculación tipo Yuki:** conecta el número de WhatsApp reutilizando el mecanismo de vinculación de la base de **Yuki**.
 - **Límites y reacciones marcadas:** rechazo firme a propuestas de pareja, respuesta seria ante groserías y tono muy frío ante amenazas hacia **Anya**.
 - **Stickers guardados del número:** envío de stickers almacenados o asociados al número del bot según el contexto de la conversación.
 
@@ -47,18 +46,6 @@ Bot de WhatsApp basado en **IA** que adopta por completo la personalidad de **Yo
 | Groserías o faltas de respeto | Responde con seriedad, firmeza y carácter firme sin tolerar faltas de respeto. |
 | Amenazas o daño hacia Anya | Contesta de forma muy fría, cortante y severa. |
 | Stickers del número | Envía stickers guardados del número cuando corresponde al contexto. |
-
-</details>
-
-<details>
-<summary>🌸 Vinculación — Conexión tipo Yuki</summary>
-
-| Aspecto | Detalle |
-| :--- | :--- |
-| Identidad del bot | **Yor Forger** |
-| Flujo de vinculación | Basado en la vinculación de **Yuki** |
-| Origen de respuestas | Inteligencia Artificial (sin menús estáticos de comandos obligatorios) |
-| Recursos multimedia | Stickers guardados en el número / carpeta del bot |
 
 </details>
 
