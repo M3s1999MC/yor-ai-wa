@@ -1,27 +1,100 @@
-# Yor Forger WhatsApp Bot
+<div align="center">
 
-Bot de WhatsApp impulsado exclusivamente por IA con la personalidad de **Yor Forger**, utilizando el flujo de vinculación base de **Yuki**. Diseñado para mantener conversaciones naturales y corteses, aplicar límites firmes ante situaciones específicas y enviar stickers guardados del número.
+# 🌹 Yor Forger AI Bot 🌸✨
+
+*Bot de WhatsApp impulsado exclusivamente por IA con la personalidad de Yor Forger y flujo de vinculación tipo Yuki.*
+
+<p align="center">
+  <img alt="Yor Forger Banner" src="https://github.com/user-attachments/assets/d3955758-289c-4a72-915c-0d832e372818" width="280" />
+</p>
+<p align="center">
+  <a href="https://whatsapp.com/channel/0029VbDoZwC3wtb5JBVPea0B" target="_blank">
+    <img src="https://img.shields.io/badge/WhatsApp-Canal%20Oficial-25D366?style=for-the-badge&logo=whatsapp&logoColor=white" alt="Canal de WhatsApp" />
+  </a>
+  <a href="https://chat.whatsapp.com/KWa1MN4qwIxAA6p8f6P76R" target="_blank">
+    <img src="https://img.shields.io/badge/WhatsApp-Comunidad-128C7E?style=for-the-badge&logo=whatsapp&logoColor=white" alt="Comunidad de WhatsApp" />
+  </a>
+  <a href="#comportamiento-y-reglas">
+    <img src="https://img.shields.io/badge/Gu%C3%ADa-Personalidad-E11D48?style=for-the-badge&logo=markdown&logoColor=white" alt="Personalidad" />
+  </a>
+</p>
+
+</div>
 
 ---
 
-## Características principales
+### 🌹 Yor Forger • Vinculación Base Yuki
 
-- **Personalidad de Yor Forger:** Respuestas corteses, ligeramente inocentes o reflexivas en conversaciones cotidianas, manteniendo la coherencia del personaje.
-- **Vinculación tipo Yuki:** Reutiliza el sistema de conexión/vinculación de sesión ya configurado en tu base de **Yuki**.
-- **Reglas de comportamiento y límites:**
-  - **Propuestas de pareja (novia / esposa):** Rechaza con cortesía pero con total firmeza y claridad.
-  - **Groserías o faltas de respeto:** Marca límites con seriedad y firmeza sin caer en provocaciones vulgares innecesarias.
-  - **Amenazas o bromas pesadas hacia Anya:** Responde de forma muy fría, cortante y severa ante cualquier mención de hacerle daño o matarla.
-- **Envío de stickers guardados:** Capacidad de enviar stickers `.webp` o guardados vinculados al número según la situación o instrucción de respuesta.
+Bot de WhatsApp basado en **IA** que adopta por completo la personalidad de **Yor Forger**, utilizando el sistema de vinculación de sesión de **Yuki** para conectarse al número deseado, aplicar límites firmes ante ciertas situaciones y enviar stickers guardados del propio número.
+
+### ✨ Características principales
+- **100 % impulsado por IA:** respuestas generadas dinámicamente por inteligencia artificial manteniendo el tono, la cortesía y el carácter de **Yor Forger**.
+- **Vinculación tipo Yuki:** conecta el número de WhatsApp reutilizando el mecanismo de vinculación de la base de **Yuki**.
+- **Límites y reacciones marcadas:** rechazo firme a propuestas de pareja, respuesta seria ante groserías y tono muy frío ante amenazas hacia **Anya**.
+- **Stickers guardados del número:** envío de stickers almacenados o asociados al número del bot según el contexto de la conversación.
 
 ---
 
-## Estructura del proyecto
+## Comportamiento y Reglas
 
-```text
-├── stickers/          # Stickers guardados en formato .webp (ej. rechazo.webp, seria.webp, fria_anya.webp)
-├── index.js           # Punto de entrada y vinculación de WhatsApp (flujo base Yuki)
-├── botLogic.js        # Detección de situaciones, manejo de respuestas IA y envío de stickers
-├── prompt.txt         # System prompt con la personalidad de Yor Forger y reglas obligatorias
-├── package.json       # Dependencias y scripts de ejecución
-└── README.md          # Documentación del proyecto
+<details>
+<summary>🌹 Personalidad — Cómo responde Yor Forger</summary>
+
+| Situación | Comportamiento esperado |
+| :--- | :--- |
+| Conversación cotidiana | Amable, educada y fiel a la personalidad de Yor Forger. |
+| Piden ser su novia o esposa | Rechaza con cortesía pero con total firmeza y claridad. |
+| Groserías o faltas de respeto | Responde con seriedad, firmeza y carácter firme sin tolerar faltas de respeto. |
+| Amenazas o daño hacia Anya | Contesta de forma muy fría, cortante y severa. |
+| Stickers del número | Envía stickers guardados del número cuando corresponde al contexto. |
+
+</details>
+
+<details>
+<summary>🌸 Vinculación — Conexión tipo Yuki</summary>
+
+| Aspecto | Detalle |
+| :--- | :--- |
+| Identidad del bot | **Yor Forger** |
+| Flujo de vinculación | Basado en la vinculación de **Yuki** |
+| Origen de respuestas | Inteligencia Artificial (sin menús estáticos de comandos obligatorios) |
+| Recursos multimedia | Stickers guardados en el número / carpeta del bot |
+
+</details>
+
+<details>
+<summary>🖤 Stickers — Uso de stickers guardados</summary>
+
+| Función | Descripción |
+| :--- | :--- |
+| Stickers del número | Utiliza stickers guardados/disponibles vinculados al número de la IA. |
+| Contexto emocional | Acompaña o refuerza respuestas clave (rechazo, seriedad o frialdad) cuando aplica. |
+
+</details>
+
+> 💡 *¿Tienes dudas o encontraste algún fallo? Únete a la comunidad o revisa el canal oficial desde los botones de arriba.*
+
+---
+
+## 👑 Owner
+
+<div align="center">
+
+<img src="https://github.com/M3s1999MC.png" alt="Foto de perfil de @M3s1999MC" width="120" style="border-radius: 50%;" />
+
+<br />
+
+**@M3s1999MC** — Creador y mantenedor del proyecto ✨
+
+<br />
+
+<a href="https://github.com/M3s1999MC" target="_blank">
+  <img src="https://img.shields.io/badge/Owner-@M3s1999MC-181717?style=for-the-badge&logo=github&logoColor=white" alt="@M3s1999MC" />
+</a>
+
+</div>
+
+---
+
+🔒 Copyright y Privacidad
+Todos los derechos reservados sobre el código fuente, la configuración y los recursos de este proyecto. 🌹
