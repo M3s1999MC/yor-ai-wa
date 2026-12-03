@@ -125,7 +125,10 @@ function send(res, code, body, type = "application/json") {
   res.end(body);
 }
 
+let serverInstance = null;
+
 function startServer() {
+  if (serverInstance) return serverInstance; // ya está levantado
   const port = process.env.PORT;
   if (!port) return null; // en local sin PORT no se levanta
 
@@ -166,6 +169,7 @@ function startServer() {
   server.listen(port, () => {
     console.log(`🌐 Servidor en el puerto ${port} (/health, /pair${env.pairKey ? " con clave" : ""})`);
   });
+  serverInstance = server;
   return server;
 }
 
