@@ -1,28 +1,18 @@
+// connection/baileysClient.js
 const {
   default: makeWASocket,
-  useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
 } = require("@whiskeysockets/baileys");
 const pino = require("pino");
-const readline = require("readline");
-const { env } = require("../config/env");
+const { useMongoAuthState } = require("./mongoAuthState");
 
-function askQuestion(text) {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) =>
-    rl.question(text, (ans) => {
-      rl.close();
-      resolve(ans.trim());
-    })
-  );
-}
-
-async function startBaileysClient({ onMessage }) {
-  const { state, saveCreds } = await useMultiFileAuthState(env.sessionDir || "./session");
+async function startBaileysClient({ db, onMessage }) {
+  const { state, saveCreds } = await useMongoAuthState(db);
   const { version } = await fetchLatestBaileysVersion();
 
-  const usePairingCode = process.argv.includes("--code");
+  const pairingNumber = (process.env.PAIRING_NUMBER || "").replace(/[^0-9]/g, "");
+  const usePairingCode = Boolean(pairingNumber);
 
   const sock = makeWASocket({
     version,
@@ -32,11 +22,15 @@ async function startBaileysClient({ onMessage }) {
     browser: ["Ubuntu", "Chrome", "20.0.04"],
   });
 
-  // Vinculación por código de 8 dígitos si se ejecuta con `node index.js --code`
   if (usePairingCode && !sock.authState.creds.registered) {
-    const phoneNumber = await askQuestion("Ingresa el número de WhatsApp (ej. 573001234567): ");
-    const code = await sock.requestPairingCode(phoneNumber.replace(/[^0-9]/g, ""));
-    console.log(`\nCódigo de vinculación: ${code?.match(/.{1,4}/g)?.join("-")}\n`);
+    setTimeout(async () => {
+      try {
+        const code = await sock.requestPairingCode(pairingNumber);
+        console.log(`\n🔑 CÓDIGO DE VINCULACIÓN (${pairingNumber}): ${code?.match(/.{1,4}/g)?.join("-")}\n`);
+      } catch (err) {
+        console.error("Error generando código de vinculación:", err);
+      }
+    }, 3000);
   }
 
   sock.ev.on("creds.update", saveCreds);
@@ -44,14 +38,13 @@ async function startBaileysClient({ onMessage }) {
   sock.ev.on("connection.update", ({ connection, lastDisconnect }) => {
     if (connection === "close") {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
-      const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-      if (shouldReconnect) {
-        startBaileysClient({ onMessage });
+      if (statusCode !== DisconnectReason.loggedOut) {
+        startBaileysClient({ db, onMessage });
       } else {
-        console.log("Sesión cerrada. Borra la carpeta de sesión para volver a vincular.");
+        console.log("Sesión cerrada. Limpia la colección baileys_auth para volver a vincular.");
       }
     } else if (connection === "open") {
-      console.log("✅ Yor Forger conectada a WhatsApp mediante Baileys.");
+      console.log("✅ Yor Forger conectada a WhatsApp (sesión en MongoDB).");
     }
   });
 
