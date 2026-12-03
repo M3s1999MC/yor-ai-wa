@@ -1,8 +1,8 @@
 // connection/baileysClient.js
-const fs = require("fs");
 const pino = require("pino");
 const { env } = require("../config/env");
 const { createChatStore, extractText } = require("../services/chatStore");
+const { getAuthState } = require("./Auth");
 
 // Baileys 6 es CommonJS y Baileys 7 es ESM; import() dinámico funciona con ambos.
 let baileysPromise;
@@ -26,7 +26,6 @@ function pickSocketFactory(mod) {
 async function startBaileysClient({ db, onMessage }) {
   const mod = await loadBaileys();
   const makeWASocket = pickSocketFactory(mod);
-  const useMultiFileAuthState = pick(mod, "useMultiFileAuthState");
   const fetchLatestBaileysVersion = pick(mod, "fetchLatestBaileysVersion");
   const DisconnectReason = pick(mod, "DisconnectReason");
 
@@ -38,8 +37,7 @@ async function startBaileysClient({ db, onMessage }) {
   let reconnectTimer = null;
 
   async function connect() {
-    fs.mkdirSync(env.sessionDir, { recursive: true });
-    const { state, saveCreds } = await useMultiFileAuthState(env.sessionDir);
+    const { state, saveCreds, clear } = await getAuthState(db, mod);
     const { version } = await fetchLatestBaileysVersion();
 
     const sock = makeWASocket({
@@ -91,10 +89,9 @@ async function startBaileysClient({ db, onMessage }) {
       if (connection === "close") {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
         if (statusCode === DisconnectReason.loggedOut) {
-          console.error(
-            `🚪 Sesión cerrada desde el teléfono. Borra la carpeta "${env.sessionDir}" y vuelve a iniciar.`
-          );
-          process.exit(1);
+          console.error("🚪 Sesión cerrada desde el teléfono. Borro la sesión guardada; al reiniciar pedirá un código nuevo.");
+          await clear().catch(() => {});
+          process.exit(1); // el hosting reinicia el proceso y se genera un código de vinculación nuevo
         }
         const delay = Math.min(30000, 2000 * 2 ** retries++);
         console.log(`⚠️  Conexión cerrada (código ${statusCode ?? "?"}). Reconectando en ${delay / 1000}s...`);
