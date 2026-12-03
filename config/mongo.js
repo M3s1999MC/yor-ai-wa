@@ -1,20 +1,20 @@
+// config/mongo.js
 const { MongoClient } = require("mongodb");
 
-let dbInstance = null;
-
 async function connectMongo(uri) {
-  if (dbInstance) return dbInstance;
-  if (!uri) throw new Error("Falta MONGODB_URI en las variables de entorno.");
+  if (!uri) throw new Error("Falta MONGODB_URI");
 
-  const client = new MongoClient(uri, {
-    tls: true,
-    minVersion: "TLSv1.2",
-    serverSelectionTimeoutMS: 15000,
-  });
-
+  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
   await client.connect();
-  dbInstance = client.db();
-  return dbInstance;
+
+  // Usa el nombre de BD de la URI; si no trae, usa MONGODB_DB o "yor_ai_wa"
+  const db = client.db(process.env.MONGODB_DB || undefined);
+  const name = db.databaseName === "test" ? "yor_ai_wa" : db.databaseName;
+  const finalDb = name === db.databaseName ? db : client.db(name);
+
+  await finalDb.command({ ping: 1 });
+  console.log(`🍃 MongoDB conectado (${finalDb.databaseName})`);
+  return finalDb;
 }
 
 module.exports = { connectMongo };
