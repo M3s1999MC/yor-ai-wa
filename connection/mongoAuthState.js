@@ -1,28 +1,21 @@
-const { initAuthCreds, BufferJSON, proto } = require("@whiskeysockets/baileys");
+// connection/mongoAuthState.js
+// Igual que useMultiFileAuthState de Baileys, pero guarda todo en una colección de Mongo.
+// Así la sesión sobrevive a reinicios y redeploys (Render, Railway, etc.).
 
-async function useMongoAuthState(db, sessionId = "yor_main_session") {
-  const collection = db.collection("baileys_auth");
-
-  const writeData = async (data, key) => {
-    const serialized = JSON.stringify(data, BufferJSON.replacer);
-    await collection.updateOne(
-      { _id: `${sessionId}:${key}` },
-      { $set: { value: serialized, updatedAt: new Date() } },
+async function useMongoAuthState(collection, { BufferJSON, initAuthCreds, proto }) {
+  const write = (id, data) =>
+    collection.replaceOne(
+      { _id: id },
+      { _id: id, value: JSON.stringify(data, BufferJSON.replacer), updatedAt: new Date() },
       { upsert: true }
     );
+
+  const read = async (id) => {
+    const doc = await collection.findOne({ _id: id });
+    return doc ? JSON.parse(doc.value, BufferJSON.reviver) : null;
   };
 
-  const readData = async (key) => {
-    const doc = await collection.findOne({ _id: `${sessionId}:${key}` });
-    if (!doc?.value) return null;
-    return JSON.parse(doc.value, BufferJSON.reviver);
-  };
-
-  const removeData = async (key) => {
-    await collection.deleteOne({ _id: `${sessionId}:${key}` });
-  };
-
-  const creds = (await readData("creds")) || initAuthCreds();
+  const creds = (await read("creds")) || initAuthCreds();
 
   return {
     state: {
@@ -32,7 +25,7 @@ async function useMongoAuthState(db, sessionId = "yor_main_session") {
           const data = {};
           await Promise.all(
             ids.map(async (id) => {
-              let value = await readData(`${type}-${id}`);
+              let value = await read(`${type}-${id}`);
               if (type === "app-state-sync-key" && value) {
                 value = proto.Message.AppStateSyncKeyData.fromObject(value);
               }
@@ -42,19 +35,34 @@ async function useMongoAuthState(db, sessionId = "yor_main_session") {
           return data;
         },
         set: async (data) => {
-          const tasks = [];
+          const ops = [];
           for (const category of Object.keys(data)) {
             for (const id of Object.keys(data[category])) {
               const value = data[category][id];
-              const key = `${category}-${id}`;
-              tasks.push(value ? writeData(value, key) : removeData(key));
+              const _id = `${category}-${id}`;
+              if (value) {
+                ops.push({
+                  replaceOne: {
+                    filter: { _id },
+                    replacement: {
+                      _id,
+                      value: JSON.stringify(value, BufferJSON.replacer),
+                      updatedAt: new Date(),
+                    },
+                    upsert: true,
+                  },
+                });
+              } else {
+                ops.push({ deleteOne: { filter: { _id } } });
+              }
             }
           }
-          await Promise.all(tasks);
+          if (ops.length) await collection.bulkWrite(ops, { ordered: false });
         },
       },
     },
-    saveCreds: () => writeData(creds, "creds"),
+    saveCreds: () => write("creds", creds),
+    clear: () => collection.deleteMany({}),
   };
 }
 
