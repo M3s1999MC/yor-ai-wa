@@ -1,1 +1,16 @@
-
+{
+  "name": "yor-forger-whatsapp-bot",
+  "version": "1.0.0",
+  "description": "Bot de WhatsApp con IA y personalidad de Yor Forger conectado mediante Baileys.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "code": "node index.js --code"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.16",
+    "dotenv": "^16.4.7",
+    "pino": "^9.6.0",
+    "qrcode-terminal": "^0.12.0"
+  }
+}
