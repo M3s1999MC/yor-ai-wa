@@ -63,7 +63,7 @@ Bot de WhatsApp basado en **IA** que adopta por completo la personalidad de **Yo
 
 ---
 
-## 👑 Owner
+## 👑 Desarrollador
 
 <div align="center">
 
