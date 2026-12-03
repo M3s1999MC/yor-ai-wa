@@ -1,61 +1,143 @@
 // connection/baileysClient.js
-const {
-  default: makeWASocket,
-  DisconnectReason,
-  fetchLatestBaileysVersion,
-} = require("@whiskeysockets/baileys");
+const fs = require("fs");
 const pino = require("pino");
-const { useMongoAuthState } = require("./mongoAuthState");
+const { env } = require("../config/env");
+const { createChatStore, extractText } = require("../services/chatStore");
+
+// Baileys 6 es CommonJS y Baileys 7 es ESM; import() dinámico funciona con ambos.
+let baileysPromise;
+const loadBaileys = () => (baileysPromise ||= import("@whiskeysockets/baileys"));
+
+function pick(mod, name) {
+  const found = [mod[name], mod.default?.[name], mod.default?.default?.[name]].find(
+    (x) => x !== undefined
+  );
+  if (found === undefined) throw new Error(`Baileys no exporta "${name}"`);
+  return found;
+}
+
+function pickSocketFactory(mod) {
+  const candidates = [mod.makeWASocket, mod.default, mod.default?.default, mod.default?.makeWASocket];
+  const fn = candidates.find((c) => typeof c === "function");
+  if (!fn) throw new Error("No encontré makeWASocket en Baileys");
+  return fn;
+}
 
 async function startBaileysClient({ db, onMessage }) {
-  const { state, saveCreds } = await useMongoAuthState(db);
-  const { version } = await fetchLatestBaileysVersion();
+  const mod = await loadBaileys();
+  const makeWASocket = pickSocketFactory(mod);
+  const useMultiFileAuthState = pick(mod, "useMultiFileAuthState");
+  const fetchLatestBaileysVersion = pick(mod, "fetchLatestBaileysVersion");
+  const DisconnectReason = pick(mod, "DisconnectReason");
 
-  const pairingNumber = (process.env.PAIRING_NUMBER || "").replace(/[^0-9]/g, "");
-  const usePairingCode = Boolean(pairingNumber);
+  const chatStore = createChatStore(db);
+  await chatStore.init();
 
-  const sock = makeWASocket({
-    version,
-    logger: pino({ level: "silent" }),
-    printQRInTerminal: !usePairingCode,
-    auth: state,
-    browser: ["Ubuntu", "Chrome", "20.0.04"],
-  });
+  const seen = new Set(); // ids ya procesados (Baileys a veces reentrega)
+  let retries = 0;
+  let reconnectTimer = null;
 
-  if (usePairingCode && !sock.authState.creds.registered) {
-    setTimeout(async () => {
-      try {
-        const code = await sock.requestPairingCode(pairingNumber);
-        console.log(`\n🔑 CÓDIGO DE VINCULACIÓN (${pairingNumber}): ${code?.match(/.{1,4}/g)?.join("-")}\n`);
-      } catch (err) {
-        console.error("Error generando código de vinculación:", err);
+  async function connect() {
+    fs.mkdirSync(env.sessionDir, { recursive: true });
+    const { state, saveCreds } = await useMultiFileAuthState(env.sessionDir);
+    const { version } = await fetchLatestBaileysVersion();
+
+    const sock = makeWASocket({
+      version,
+      auth: state,
+      logger: pino({ level: "silent" }),
+      browser: ["Ubuntu", "Chrome", "22.04.4"], // necesario para el código de vinculación
+      printQRInTerminal: false,
+      markOnlineOnConnect: false,
+      syncFullHistory: false,
+    });
+
+    // Todo texto que el bot envíe queda guardado en el historial como "Yor"
+    const rawSend = sock.sendMessage.bind(sock);
+    sock.sendMessage = async (jid, content, options) => {
+      const res = await rawSend(jid, content, options);
+      if (content && typeof content.text === "string") {
+        chatStore
+          .record({ chatId: jid, senderJid: "bot", senderName: "Yor", text: content.text, fromMe: true })
+          .catch(() => {});
       }
-    }, 3000);
+      return res;
+    };
+    sock.chatStore = chatStore; // disponible para el handler: sock.chatStore.getRecentLines(...)
+
+    sock.ev.on("creds.update", saveCreds);
+
+    let pairingRequested = false;
+    sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
+      // Si no hay sesión, Baileys emite "qr": es la señal para pedir el código de 8 caracteres
+      if (qr && !sock.authState.creds.registered && !pairingRequested) {
+        pairingRequested = true;
+        try {
+          const code = await sock.requestPairingCode(env.pairingNumber);
+          const pretty = code.match(/.{1,4}/g)?.join("-") ?? code;
+          console.log(`\n🔗 Código de vinculación: ${pretty}`);
+          console.log("   WhatsApp > Dispositivos vinculados > Vincular con el número de teléfono\n");
+        } catch (err) {
+          pairingRequested = false;
+          console.error("No pude generar el código de vinculación:", err.message);
+        }
+      }
+
+      if (connection === "open") {
+        retries = 0;
+        console.log("✅ Conectado a WhatsApp");
+      }
+
+      if (connection === "close") {
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        if (statusCode === DisconnectReason.loggedOut) {
+          console.error(
+            `🚪 Sesión cerrada desde el teléfono. Borra la carpeta "${env.sessionDir}" y vuelve a iniciar.`
+          );
+          process.exit(1);
+        }
+        const delay = Math.min(30000, 2000 * 2 ** retries++);
+        console.log(`⚠️  Conexión cerrada (código ${statusCode ?? "?"}). Reconectando en ${delay / 1000}s...`);
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => connect().catch(console.error), delay);
+      }
+    });
+
+    sock.ev.on("messages.upsert", ({ messages, type }) => {
+      if (type !== "notify") return;
+
+      for (const msg of messages) {
+        const id = msg.key?.id;
+        if (!id || !msg.message || seen.has(id)) continue;
+        seen.add(id);
+        if (seen.size > 1000) seen.delete(seen.values().next().value);
+
+        const jid = msg.key.remoteJid;
+        if (!jid || jid === "status@broadcast" || msg.key.fromMe) continue;
+
+        const text = extractText(msg);
+        if (text) {
+          chatStore
+            .record({
+              chatId: jid,
+              msgId: id,
+              senderJid: msg.key.participant || jid,
+              senderName: msg.pushName,
+              text,
+            })
+            .catch(() => {});
+        }
+
+        Promise.resolve(onMessage(sock, msg)).catch((err) =>
+          console.error("Error en onMessage:", err)
+        );
+      }
+    });
+
+    return sock;
   }
 
-  sock.ev.on("creds.update", saveCreds);
-
-  sock.ev.on("connection.update", ({ connection, lastDisconnect }) => {
-    if (connection === "close") {
-      const statusCode = lastDisconnect?.error?.output?.statusCode;
-      if (statusCode !== DisconnectReason.loggedOut) {
-        startBaileysClient({ db, onMessage });
-      } else {
-        console.log("Sesión cerrada. Limpia la colección baileys_auth para volver a vincular.");
-      }
-    } else if (connection === "open") {
-      console.log("✅ Yor Forger conectada a WhatsApp (sesión en MongoDB).");
-    }
-  });
-
-  sock.ev.on("messages.upsert", async ({ messages, type }) => {
-    if (type !== "notify") return;
-    for (const msg of messages) {
-      await onMessage(sock, msg);
-    }
-  });
-
-  return sock;
+  return connect();
 }
 
 module.exports = { startBaileysClient };
