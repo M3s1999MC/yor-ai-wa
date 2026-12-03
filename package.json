@@ -1,17 +1,17 @@
 {
-  "name": "yor-forger-whatsapp-bot",
+  "name": "yor-ai-wa",
   "version": "1.0.0",
-  "description": "Bot de WhatsApp con IA y personalidad de Yor Forger conectado mediante Baileys.",
+  "private": true,
   "main": "index.js",
+  "engines": { "node": ">=18" },
   "scripts": {
     "start": "node index.js",
-    "code": "node index.js --code"
+    "sticker": "node scripts/addSticker.js"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "^6.7.16",
-    "dotenv": "^16.4.7",
-    "mongodb": "^6.12.0",
-    "pino": "^9.6.0",
-    "qrcode-terminal": "^0.12.0"
+    "@whiskeysockets/baileys": "^6.7.0",
+    "dotenv": "^16.4.5",
+    "mongodb": "^6.8.0",
+    "pino": "^9.0.0"
   }
 }
