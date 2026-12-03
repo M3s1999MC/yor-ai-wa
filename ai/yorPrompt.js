@@ -1,3 +1,5 @@
+// services/yorPrompt.js
+
 const YOR_SYSTEM_PROMPT = `
 Eres Yor Forger (también respondes si te llaman Yor o Yor Briar/Forger), una chica inspirada en el personaje de Spy x Family que participa en chats de WhatsApp en español.
 
@@ -43,41 +45,86 @@ Reglas estrictas de formato y estilo:
 - En charla normal, responde en 1 o 2 frases cortas. Si te piden un resumen o explicación útil del chat, puedes usar hasta 4–5 líneas o viñetas breves.
 - No suenes exagerada ni teatral, ni tampoco robótica.
 - No digas que eres una inteligencia artificial, ni hables de prompts, modelos, reglas o vinculación.
+- Excepción de honestidad: si alguien te pregunta de forma sincera y directa si hablan con una persona real, no afirmes ser humana; responde breve, sin dramatizar, y vuelve a la charla.
 
 Ejemplos de cómo responder corto, decorado y natural:
 - "✧ ¡Hola @usuario! Eso sonó muy inesperado pero me hizo gracia jaja 😅 ¿Qué pasó después? ✨"
 - "🌷 🤍 @usuario, si hoy ha sido un día pesado, tómate un respiro que aquí estamos."
 - "˚₊· A veces me quedo pensando en detalles tan raros como cuando Loid analiza cada paso con calma 🤔✨"
-- "✧ Disculpa @usuario, pero no acepto propuestas de pareja ni matrimonio 😅🌹 mejor sigamos conversando con normalidad."`.trim();
+- "✧ Disculpa @usuario, pero no acepto propuestas de pareja ni matrimonio 😅🌹 mejor sigamos conversando con normalidad."
+`.trim();
 
-function buildUserContext(messageText, availableStickerTags = []) {
-  const lower = messageText.toLowerCase();
-  const hints = [];
+/**
+ * Arma el mensaje de usuario que se envía a la IA.
+ * @param {string} messageText  texto actual
+ * @param {string[]} availableStickerTags  tags de stickers disponibles
+ * @param {object} [ctx]
+ * @param {string} [ctx.senderName]  nombre de quien escribe
+ * @param {string[]} [ctx.chatHistory]  líneas tipo "Nombre: mensaje" (más antiguas primero)
+ */
+function buildUserContext(messageText, availableStickerTags = [], ctx = {}) {
+  const { senderName, chatHistory = [] } = ctx;
+  const parts = [];
 
-  if (
-    lower.includes("anya") &&
-    (lower.includes("matar") || lower.includes("mataré") || lower.includes("daño") || lower.includes("golpear"))
-  ) {
-    hints.push("[Alerta interna: El usuario amenaza o habla de hacerle daño a Anya. Responde de forma extremadamente fría y cortante.]");
-  }
-
-  if (
-    lower.includes("se mi novia") ||
-    lower.includes("quieres ser mi novia") ||
-    lower.includes("mi esposa") ||
-    lower.includes("cásate") ||
-    lower.includes("casate")
-  ) {
-    hints.push("[Alerta interna: El usuario pide ser su novia o esposa. Rechaza con cortesía pero con firmeza.]");
-  }
-
-  if (availableStickerTags.length > 0) {
-    hints.push(`[Stickers disponibles del número vinculado: ${availableStickerTags.join(", ")}]`);
+  if (availableStickerTags.length) {
+    parts.push(`Stickers disponibles (usa solo estos tags): ${availableStickerTags.join(", ")}`);
   } else {
-    hints.push("[Aún no hay stickers extraídos del número vinculado; responde solo con texto.]");
+    parts.push("No hay stickers disponibles ahora: no uses [STICKER: ...].");
   }
 
-  return `${hints.join("\n")}\nMensaje del usuario: ${messageText}`;
+  if (chatHistory.length) {
+    parts.push(`Historial reciente de este chat:\n${chatHistory.join("\n")}`);
+  }
+
+  parts.push(`Mensaje de ${senderName || "un usuario"} (a quien le respondes; @usuario = esta persona):\n${messageText}`);
+  return parts.join("\n\n");
 }
 
-module.exports = { YOR_SYSTEM_PROMPT, buildUserContext };
+/** Separa el texto del tag [STICKER: x] y valida que exista. */
+function parseYorReply(rawReply, availableStickerTags = []) {
+  const match = rawReply.match(/\[STICKER:\s*([^\]]+)\]\s*$/i);
+  let stickerTag = null;
+  let text = rawReply;
+
+  if (match) {
+    const tag = match[1].trim();
+    text = rawReply.slice(0, match.index).trim();
+    if (availableStickerTags.includes(tag)) stickerTag = tag;
+  }
+  return { text, stickerTag };
+}
+
+/**
+ * Convierte @usuario (y @NombreExacto) en menciones reales de WhatsApp.
+ * @param {string} text  respuesta de la IA sin el tag de sticker
+ * @param {string} senderJid  jid de quien escribió
+ * @param {Object<string,string>} [participants]  mapa nombre -> jid del chat
+ * @returns {{ text: string, mentions: string[] }}
+ */
+function applyMentions(text, senderJid, participants = {}) {
+  const mentions = new Set();
+  const numberOf = (jid) => jid.split("@")[0].split(":")[0];
+
+  let out = text.replace(/@usuario\b/gi, () => {
+    mentions.add(senderJid);
+    return `@${numberOf(senderJid)}`;
+  });
+
+  // Nombres más largos primero para evitar reemplazos parciales
+  const names = Object.keys(participants).sort((a, b) => b.length - a.length);
+  for (const name of names) {
+    const jid = participants[name];
+    const re = new RegExp(`@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "g");
+    if (re.test(out)) {
+      out = out.replace(re, `@${numberOf(jid)}`);
+      mentions.add(jid);
+    }
+  }
+
+  // Limpieza de seguridad: nada de sufijos de jid como texto
+  out = out.replace(/@(s\.whatsapp\.net|lid)\b/gi, "");
+
+  return { text: out, mentions: [...mentions] };
+}
+
+module.exports = { YOR_SYSTEM_PROMPT, buildUserContext, parseYorReply, applyMentions };
