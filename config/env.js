@@ -16,7 +16,9 @@ const env = {
 
   // WhatsApp
   pairingNumber: digits(process.env.PAIRING_NUMBER), // solo dígitos, con código de país
-  sessionDir: path.resolve(process.env.SESSION_DIR || "./session"),
+  sessionDir: path.resolve(process.env.SESSION_DIR || "./session"), // solo si AUTH_STORE=file
+  authStore: (process.env.AUTH_STORE || "mongo").toLowerCase(), // "mongo" | "file"
+  authCollection: process.env.AUTH_COLLECTION || "wa_auth",
 
   // Historial del chat que se le pasa a la IA
   historyLimit: int(process.env.HISTORY_LIMIT, 30),
