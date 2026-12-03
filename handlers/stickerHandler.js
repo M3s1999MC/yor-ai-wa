@@ -1,74 +1,76 @@
-const { BufferJSON } = require("@whiskeysockets/baileys");
+// handlers/stickerHandler.js
+// Stickers guardados en Mongo (colección "stickers") como { tag, url, enabled }.
+// La url debe apuntar a un archivo .webp público. Puede haber varias urls por tag.
+
+function normalizeTag(tag = "") {
+  return String(tag).trim().toLowerCase().replace(/\s+/g, "_");
+}
 
 class RemoteStickerManager {
   constructor(db) {
-    this.collection = db.collection("account_stickers");
-    this.cache = [];
+    this.col = db.collection("stickers");
+    this.cache = new Map(); // tag -> [urls]
   }
 
   async init() {
-    const docs = await this.collection
-      .find({})
-      .sort({ capturedAt: -1 })
-      .limit(100)
-      .toArray();
-    this.cache = docs;
+    await this.col.createIndex({ tag: 1 });
+    await this.refresh();
+    console.log(`🎴 Stickers cargados: ${this.cache.size} tags`);
   }
 
-  async registerStickerFromMessage(msg) {
-    const stickerContent = msg?.message?.stickerMessage;
-    if (!stickerContent) return null;
+  async refresh() {
+    const docs = await this.col.find({ enabled: { $ne: false } }).toArray();
+    const next = new Map();
+    for (const d of docs) {
+      const tag = normalizeTag(d.tag);
+      if (!tag || !d.url) continue;
+      if (!next.has(tag)) next.set(tag, []);
+      next.get(tag).push(d.url);
+    }
+    this.cache = next;
+  }
 
-    const id = stickerContent.fileSha256
-      ? Buffer.from(stickerContent.fileSha256).toString("base64").slice(0, 16)
-      : `stk_${Date.now()}`;
+  // Lista de tags para pasarle a la IA
+  getTags() {
+    return [...this.cache.keys()];
+  }
 
-    if (this.cache.some((s) => s.id === id)) return id;
+  async add(tag, url) {
+    const t = normalizeTag(tag);
+    if (!/^[a-z0-9_\-áéíóúñ]{1,32}$/.test(t)) {
+      throw new Error("Tag inválido: usa letras, números, guion o guion bajo (máx. 32).");
+    }
+    if (!/^https?:\/\//i.test(url)) throw new Error("La URL debe empezar con http:// o https://");
 
-    const serializedMsg = JSON.stringify(msg, BufferJSON.replacer);
-    const entry = {
-      id,
-      capturedAt: new Date(),
-      serializedMsg,
-    };
-
-    await this.collection.updateOne(
-      { id },
-      { $setOnInsert: entry },
+    await this.col.updateOne(
+      { tag: t, url },
+      { $set: { tag: t, url, enabled: true, updatedAt: new Date() } },
       { upsert: true }
     );
-
-    this.cache.unshift(entry);
-    if (this.cache.length > 100) this.cache.pop();
-    return id;
+    await this.refresh();
+    return t;
   }
 
-  getAvailableIds() {
-    return this.cache.map((s) => s.id);
+  async remove(tag, url) {
+    const filter = { tag: normalizeTag(tag) };
+    if (url) filter.url = url;
+    const res = await this.col.deleteMany(filter);
+    await this.refresh();
+    return res.deletedCount;
   }
 
-  pickSticker(requestedIdOrHint, fallbackText = "") {
-    if (this.cache.length === 0) return null;
-
-    if (requestedIdOrHint) {
-      const exact = this.cache.find(
-        (s) => s.id.toLowerCase() === requestedIdOrHint.toLowerCase()
-      );
-      if (exact) return exact;
+  // Envía un sticker aleatorio del tag. Devuelve true si lo envió.
+  async sendByTag(sock, jid, tag, { quoted } = {}) {
+    const urls = this.cache.get(normalizeTag(tag));
+    if (!urls?.length) return false;
+    const url = urls[Math.floor(Math.random() * urls.length)];
+    try {
+      await sock.sendMessage(jid, { sticker: { url } }, quoted ? { quoted } : undefined);
+      return true;
+    } catch (err) {
+      console.error(`No pude enviar el sticker "${tag}":`, err.message);
+      return false;
     }
-
-    if (requestedIdOrHint || fallbackText) {
-      return this.cache[Math.floor(Math.random() * this.cache.length)];
-    }
-
-    return null;
-  }
-
-  async sendAccountSticker(sock, jid, stickerEntry) {
-    if (!stickerEntry?.serializedMsg) return false;
-    const rawMsg = JSON.parse(stickerEntry.serializedMsg, BufferJSON.reviver);
-    await sock.sendMessage(jid, { forward: rawMsg });
-    return true;
   }
 }
 
