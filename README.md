@@ -5,7 +5,7 @@
 *Bot de WhatsApp impulsado exclusivamente por IA con la personalidad de Yor Forger y flujo de vinculación tipo Yuki.*
 
 <p align="center">
-  <img alt="Yor Forger Banner" src="https://github.com/user-attachments/assets/d3955758-289c-4a72-915c-0d832e372818" width="280" />
+  <img alt="Yor Forger Banner" src="https://i.pinimg.com/736x/d4/89/68/d489688a49b1dd39419bb514852497ca.jpg" width="280" />
 </p>
 <p align="center">
   <a href="https://whatsapp.com/channel/0029VbDoZwC3wtb5JBVPea0B" target="_blank">
