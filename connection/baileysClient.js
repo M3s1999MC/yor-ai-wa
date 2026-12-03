@@ -3,6 +3,7 @@ const pino = require("pino");
 const { env } = require("../config/env");
 const { createChatStore, extractText } = require("../services/chatStore");
 const { getAuthState } = require("./Auth");
+const status = require("./status");
 
 // Baileys 6 es CommonJS y Baileys 7 es ESM; import() dinámico funciona con ambos.
 let baileysPromise;
@@ -63,6 +64,15 @@ async function startBaileysClient({ db, onMessage }) {
     };
     sock.chatStore = chatStore; // disponible para el handler: sock.chatStore.getRecentLines(...)
 
+    status.setConnection("connecting");
+    // La página /pair llama a esto para forzar un código nuevo (cierra y reconecta)
+    status.hooks.requestNewCode = () => {
+      retries = 0;
+      try {
+        sock.end(new Error("Código nuevo solicitado"));
+      } catch {}
+    };
+
     sock.ev.on("creds.update", saveCreds);
 
     let pairingRequested = false;
@@ -72,6 +82,7 @@ async function startBaileysClient({ db, onMessage }) {
         pairingRequested = true;
         try {
           const code = await sock.requestPairingCode(env.pairingNumber);
+          status.setPairingCode(code);
           const pretty = code.match(/.{1,4}/g)?.join("-") ?? code;
           console.log(`\n🔗 Código de vinculación: ${pretty}`);
           console.log("   WhatsApp > Dispositivos vinculados > Vincular con el número de teléfono\n");
@@ -83,11 +94,13 @@ async function startBaileysClient({ db, onMessage }) {
 
       if (connection === "open") {
         retries = 0;
+        status.setConnection("open");
         console.log("✅ Conectado a WhatsApp");
       }
 
       if (connection === "close") {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
+        status.setConnection("closed");
         if (statusCode === DisconnectReason.loggedOut) {
           console.error("🚪 Sesión cerrada desde el teléfono. Borro la sesión guardada; al reiniciar pedirá un código nuevo.");
           await clear().catch(() => {});
