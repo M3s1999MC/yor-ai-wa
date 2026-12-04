@@ -19,6 +19,7 @@ const env = {
   sessionDir: path.resolve(process.env.SESSION_DIR || "./session"), // solo si AUTH_STORE=file
   authStore: (process.env.AUTH_STORE || "mongo").toLowerCase(), // "mongo" | "file"
   authCollection: process.env.AUTH_COLLECTION || "wa_auth",
+  debugMessages: process.env.DEBUG_MESSAGES === "1", // 1 = registra en consola cada mensaje recibido
   pairKey: process.env.PAIR_KEY || "", // opcional: si la defines, /pair exige ?key=CLAVE; vacía = página abierta
 
   // Historial del chat que se le pasa a la IA
