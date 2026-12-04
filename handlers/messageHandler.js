@@ -1,24 +1,16 @@
 // handlers/messageHandler.js
-const { askAI, resetHistory } = require("../services/aiService");
+const { askYorAI } = require("../ai/aiService");
+const { extractStickerTag } = require("../utils/textFilter");
 
-const GROUP_PREFIXES = ["/ia ", "!ia "]; // en grupos solo responde con estos prefijos
-const COOLDOWN_MS = 3000; // anti-spam por usuario
+const COOLDOWN_MS = 2500;
 const MAX_INPUT_CHARS = 4000;
 
-const lastMessageAt = new Map(); // jid -> timestamp
-const busy = new Set(); // chats con una respuesta en curso
-
-const HELP_TEXT =
-  "Hola 👋 Soy un asistente con IA.\n\n" +
-  "Escríbeme lo que quieras y te respondo.\n" +
-  "/reset - borra la memoria de nuestra conversación\n" +
-  "/ayuda - muestra este mensaje\n" +
-  "En grupos, empieza tu mensaje con /ia";
+const lastMessageAt = new Map();
+const busy = new Set();
 
 function extractText(msg) {
   const m = msg.message;
   if (!m) return null;
-  // Mensajes efímeros / de visualización única vienen envueltos
   const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m;
   return (
     inner.conversation ||
@@ -29,8 +21,45 @@ function extractText(msg) {
   );
 }
 
-async function reply(sock, jid, msg, text) {
-  await sock.sendMessage(jid, { text }, { quoted: msg });
+function isBotMentioned(sock, inner, text) {
+  const botJid = sock.user?.id;
+  const botLid = sock.user?.lid;
+  const mentions = inner.extendedTextMessage?.contextInfo?.mentionedJid || [];
+
+  const matchedJid = mentions.some((jid) => {
+    const clean = jid.split(":")[0];
+    const cleanBot = botJid?.split(":")[0];
+    const cleanLid = botLid?.split(":")[0];
+    return (cleanBot && clean === cleanBot) || (cleanLid && clean === cleanLid);
+  });
+
+  const lower = text.toLowerCase();
+  const nameMention =
+    lower.includes("yor") ||
+    lower.includes("forger") ||
+    lower.includes("briar");
+
+  return matchedJid || nameMention;
+}
+
+function resolveMentions(text, senderJid, quotedParticipant) {
+  const mentions = [];
+  let finalText = text;
+
+  if (senderJid && finalText.includes("@usuario")) {
+    const senderNumber = senderJid.split("@")[0].split(":")[0];
+    finalText = finalText.replace(/@usuario/g, `@${senderNumber}`);
+    mentions.push(senderJid);
+  }
+
+  if (quotedParticipant && !mentions.includes(quotedParticipant)) {
+    const quotedNumber = quotedParticipant.split("@")[0].split(":")[0];
+    if (finalText.includes(`@${quotedNumber}`)) {
+      mentions.push(quotedParticipant);
+    }
+  }
+
+  return { finalText, mentions };
 }
 
 async function handleIncomingMessage(sock, msg, stickerManager) {
@@ -38,60 +67,78 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
 
   const jid = msg.key.remoteJid;
   if (!jid || jid === "status@broadcast") return;
+
   const isGroup = jid.endsWith("@g.us");
+  const senderJid = isGroup ? msg.key.participant : jid;
+  const inner =
+    msg.message.ephemeralMessage?.message ||
+    msg.message.viewOnceMessage?.message ||
+    msg.message;
 
-  // 1) Gancho opcional para tu sticker manager.
-  //    Si implementa handle(sock, msg) y devuelve true, el mensaje ya fue atendido.
-  if (stickerManager && typeof stickerManager.handle === "function") {
-    const handled = await stickerManager.handle(sock, msg);
-    if (handled) return;
+  // 1) Si llega un sticker del número/chat, lo captura en el catálogo remoto sin responder nada
+  if (inner.stickerMessage && stickerManager?.registerStickerFromMessage) {
+    await stickerManager.registerStickerFromMessage(msg);
+    return;
   }
 
-  let text = extractText(msg);
+  const text = (extractText(msg) || "").trim();
   if (!text) return;
-  text = text.trim();
 
-  // 2) En grupos solo respondemos si usan el prefijo
-  if (isGroup) {
-    const prefix = GROUP_PREFIXES.find((p) => text.toLowerCase().startsWith(p));
-    if (!prefix) return;
-    text = text.slice(prefix.length).trim();
-    if (!text) return;
-  }
+  // 2) En grupos responde si la mencionan, dicen su nombre o responden a un mensaje suyo
+  const quotedSender = inner.extendedTextMessage?.contextInfo?.participant;
+  const isReplyToBot =
+    quotedSender &&
+    (quotedSender.split(":")[0] === sock.user?.id?.split(":")[0] ||
+      quotedSender.split(":")[0] === sock.user?.lid?.split(":")[0]);
 
-  // 3) Comandos
-  const lower = text.toLowerCase();
-  if (lower === "/ayuda" || lower === "/help") {
-    return reply(sock, jid, msg, HELP_TEXT);
-  }
-  if (lower === "/reset") {
-    await resetHistory(jid);
-    return reply(sock, jid, msg, "Listo, borré la memoria de esta conversación 🧹");
-  }
+  const shouldReply = !isGroup || isBotMentioned(sock, inner, text) || isReplyToBot;
+  if (!shouldReply) return;
 
-  // 4) Protecciones: cooldown, un mensaje a la vez por chat y límite de tamaño
+  // 3) Anti-spam básico por chat
   const now = Date.now();
   if (now - (lastMessageAt.get(jid) || 0) < COOLDOWN_MS) return;
   if (busy.has(jid)) return;
   lastMessageAt.set(jid, now);
 
-  if (text.length > MAX_INPUT_CHARS) {
-    return reply(sock, jid, msg, "Tu mensaje es muy largo, ¿puedes resumirlo un poco?");
-  }
+  if (text.length > MAX_INPUT_CHARS) return;
 
-  // 5) Respuesta de IA
+  // 4) Flujo puramente conversacional con Yor Forger
   busy.add(jid);
   try {
     await sock.readMessages([msg.key]);
     await sock.sendPresenceUpdate("composing", jid);
 
-    const answer = await askAI(jid, text);
+    const availableTags = stickerManager?.getAvailableIds
+      ? stickerManager.getAvailableIds()
+      : [];
+
+    const rawAnswer = await askYorAI(jid, text, availableTags);
+    const { cleanText, requestedSticker } = extractStickerTag(rawAnswer || "");
 
     await sock.sendPresenceUpdate("paused", jid);
-    await reply(sock, jid, msg, answer);
+
+    if (cleanText) {
+      const { finalText, mentions } = resolveMentions(
+        cleanText,
+        senderJid,
+        quotedSender
+      );
+
+      await sock.sendMessage(
+        jid,
+        { text: finalText, mentions },
+        { quoted: msg }
+      );
+    }
+
+    if (requestedSticker && stickerManager?.pickSticker) {
+      const chosen = stickerManager.pickSticker(requestedSticker, text);
+      if (chosen) {
+        await stickerManager.sendAccountSticker(sock, jid, chosen);
+      }
+    }
   } catch (err) {
-    console.error("Error con la IA:", err);
-    await reply(sock, jid, msg, "Tuve un problema procesando tu mensaje, intenta otra vez en un momento.");
+    console.error("Error conversando como Yor:", err);
   } finally {
     busy.delete(jid);
   }
