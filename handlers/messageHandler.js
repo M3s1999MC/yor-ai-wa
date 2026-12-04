@@ -1,12 +1,23 @@
 // handlers/messageHandler.js
-const { askYorAI } = require("../ai/aiService");
+const { generateYorReply } = require("../services/aiService");
 const { extractStickerTag } = require("../utils/textFilter");
 
 const COOLDOWN_MS = 2500;
 const MAX_INPUT_CHARS = 4000;
+const MAX_HISTORY_PER_CHAT = 10;
 
 const lastMessageAt = new Map();
 const busy = new Set();
+const chatHistory = new Map(); // jid -> string[]
+
+function pushHistory(jid, line) {
+  const arr = chatHistory.get(jid) || [];
+  arr.push(line);
+  if (arr.length > MAX_HISTORY_PER_CHAT) {
+    arr.splice(0, arr.length - MAX_HISTORY_PER_CHAT);
+  }
+  chatHistory.set(jid, arr);
+}
 
 function extractText(msg) {
   const m = msg.message;
@@ -70,12 +81,13 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
 
   const isGroup = jid.endsWith("@g.us");
   const senderJid = isGroup ? msg.key.participant : jid;
+  const senderName = msg.pushName || "Usuario";
   const inner =
     msg.message.ephemeralMessage?.message ||
     msg.message.viewOnceMessage?.message ||
     msg.message;
 
-  // 1) Si llega un sticker del número/chat, lo captura en el catálogo remoto sin responder nada
+  // Guarda stickers recibidos en la BD remota sin cortar el flujo
   if (inner.stickerMessage && stickerManager?.registerStickerFromMessage) {
     await stickerManager.registerStickerFromMessage(msg);
     return;
@@ -84,7 +96,6 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
   const text = (extractText(msg) || "").trim();
   if (!text) return;
 
-  // 2) En grupos responde si la mencionan, dicen su nombre o responden a un mensaje suyo
   const quotedSender = inner.extendedTextMessage?.contextInfo?.participant;
   const isReplyToBot =
     quotedSender &&
@@ -94,7 +105,6 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
   const shouldReply = !isGroup || isBotMentioned(sock, inner, text) || isReplyToBot;
   if (!shouldReply) return;
 
-  // 3) Anti-spam básico por chat
   const now = Date.now();
   if (now - (lastMessageAt.get(jid) || 0) < COOLDOWN_MS) return;
   if (busy.has(jid)) return;
@@ -102,7 +112,6 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
 
   if (text.length > MAX_INPUT_CHARS) return;
 
-  // 4) Flujo puramente conversacional con Yor Forger
   busy.add(jid);
   try {
     await sock.readMessages([msg.key]);
@@ -112,7 +121,13 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
       ? stickerManager.getAvailableIds()
       : [];
 
-    const rawAnswer = await askYorAI(jid, text, availableTags);
+    const historySnapshot = [...(chatHistory.get(jid) || [])];
+
+    const rawAnswer = await generateYorReply(text, availableTags, {
+      senderName,
+      chatHistory: historySnapshot,
+    });
+
     const { cleanText, requestedSticker } = extractStickerTag(rawAnswer || "");
 
     await sock.sendPresenceUpdate("paused", jid);
@@ -129,6 +144,9 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
         { text: finalText, mentions },
         { quoted: msg }
       );
+
+      pushHistory(jid, `${senderName}: ${text}`);
+      pushHistory(jid, `Yor: ${cleanText}`);
     }
 
     if (requestedSticker && stickerManager?.pickSticker) {
@@ -138,7 +156,7 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
       }
     }
   } catch (err) {
-    console.error("Error conversando como Yor:", err);
+    console.error("Error en generateYorReply:", err);
   } finally {
     busy.delete(jid);
   }
