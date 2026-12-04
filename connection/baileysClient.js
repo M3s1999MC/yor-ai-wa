@@ -126,6 +126,9 @@ async function startBaileysClient({ db, onMessage }) {
         if (!jid || jid === "status@broadcast" || msg.key.fromMe) continue;
 
         const text = extractText(msg);
+        if (env.debugMessages) {
+          console.log(`📩 ${jid} (${msg.pushName || "?"}): ${text ? String(text).slice(0, 60) : "[sin texto]"}`);
+        }
         if (text) {
           chatStore
             .record({
