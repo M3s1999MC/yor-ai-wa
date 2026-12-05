@@ -4,6 +4,13 @@ const { env } = require("../config/env");
 const { createChatStore, extractText } = require("../services/chatStore");
 const { getAuthState } = require("./Auth");
 const status = require("./status");
+// En connection/baileysClient.js, dentro de startBaileysClient:
+const mod = await loadBaileys();
+const makeWASocket = pickSocketFactory(mod);
+const fetchLatestBaileysVersion = pick(mod, "fetchLatestBaileysVersion");
+const DisconnectReason = pick(mod, "DisconnectReason");
+const makeCacheableSignalKeyStore = pick(mod, "makeCacheableSignalKeyStore");
+
 
 // Baileys 6 es CommonJS y Baileys 7 es ESM; import() dinámico funciona con ambos.
 let baileysPromise;
