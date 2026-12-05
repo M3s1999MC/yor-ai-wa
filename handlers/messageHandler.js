@@ -4,7 +4,7 @@ const { extractStickerTag } = require("../utils/textFilter");
 
 const COOLDOWN_MS = 2500;
 const MAX_INPUT_CHARS = 4000;
-const MAX_HISTORY_PER_CHAT = 10;
+const MAX_HISTORY_PER_CHAT = 12;
 
 const lastMessageAt = new Map();
 const busy = new Set();
@@ -46,7 +46,7 @@ function isBotMentioned(sock, inner, text) {
 
   const lower = text.toLowerCase();
   const nameMention =
-    lower.includes("yor") ||
+    /\byor\b/i.test(lower) ||
     lower.includes("forger") ||
     lower.includes("briar");
 
@@ -77,7 +77,7 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
   if (!msg?.message || msg.key.fromMe) return;
 
   const jid = msg.key.remoteJid;
-  // SOLO GRUPOS: si no termina en @g.us, lo ignora por completo
+  // EXCLUSIVO PARA GRUPOS: ignora cualquier mensaje privado
   if (!jid || !jid.endsWith("@g.us")) return;
 
   const senderJid = msg.key.participant;
@@ -101,7 +101,6 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
     (quotedSender.split(":")[0] === sock.user?.id?.split(":")[0] ||
       quotedSender.split(":")[0] === sock.user?.lid?.split(":")[0]);
 
-  // En grupos, responde solo si mencionan a Yor, la etiquetan o responden un mensaje suyo
   const shouldReply = isBotMentioned(sock, inner, text) || isReplyToBot;
   if (!shouldReply) return;
 
@@ -114,8 +113,8 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
 
   busy.add(jid);
   try {
-    await sock.readMessages([msg.key]);
-    await sock.sendPresenceUpdate("composing", jid);
+    await sock.readMessages([msg.key]).catch(() => {});
+    await sock.sendPresenceUpdate("composing", jid).catch(() => {});
 
     const availableTags = stickerManager?.getAvailableIds
       ? stickerManager.getAvailableIds()
@@ -128,7 +127,7 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
       senderName,
       chatHistory: historySnapshot,
     });
-    console.log(`[Yor] Respuesta cruda recibida:`, rawAnswer);
+    console.log(`[Yor] Respuesta recibida:`, rawAnswer);
 
     const { cleanText, requestedSticker } = extractStickerTag(rawAnswer || "");
 
@@ -139,16 +138,12 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
         quotedSender
       );
 
-      await sock.sendMessage(
-        jid,
-        { text: finalText, mentions },
-        { quoted: msg }
-      );
+      await sock.sendMessage(jid, { text: finalText, mentions });
 
       pushHistory(jid, `${senderName}: ${text}`);
       pushHistory(jid, `Yor: ${cleanText}`);
     } else {
-      console.warn("[Yor] cleanText quedó vacío. rawAnswer fue:", rawAnswer);
+      console.warn("[Yor] La respuesta quedó vacía. rawAnswer:", rawAnswer);
     }
 
     if (requestedSticker && stickerManager?.pickSticker) {
@@ -158,12 +153,7 @@ async function handleIncomingMessage(sock, msg, stickerManager) {
       }
     }
   } catch (err) {
-    console.error("[Yor] Error crítico en generateYorReply:", err);
-    await sock.sendMessage(
-      jid,
-      { text: "¡A-ah! Lo siento mucho, me distraje un segundo y me tropecé... ¿Podrían repetirme eso, por favor?" },
-      { quoted: msg }
-    );
+    console.error("[Yor] Error al procesar/responder:", err);
   } finally {
     await sock.sendPresenceUpdate("paused", jid).catch(() => {});
     busy.delete(jid);
